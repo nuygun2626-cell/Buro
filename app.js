@@ -175,7 +175,9 @@ function ayrinti(g) {
   kapat = pencereAc(
     el('div', { class: `ust-etiket ${renk}` }, g.tip === 'durusma' ? 'Duruşma' : tarih || 'Son gün yok', g.kesin ? ' · KESİN SÜRE' : '', g.kontrol && g.sonGun && g.tip !== 'durusma' ? ' · son gün kontrol edilmeli' : ''),
     el('h3', {}, g.ne),
-    bilgi('Dosya', [g.dosya?.ad, g.dosya?.muvekkil].filter(Boolean).join('\n')),
+    bilgi('Dosya', [g.dosya?.ad, g.dosya?.tur].filter(Boolean).join('\n')),
+    bilgi('Müvekkil', g.dosya?.muvekkil ? `${g.dosya.muvekkil}${g.bizimRol ? ` (biz ${g.bizimRol.toLocaleLowerCase('tr-TR').replace(/i$/, '')}iz)` : ''}` : null),
+    bilgi('Taraflar', g.taraflar ? g.taraflar.split(' · ').join('\n') : null),
     bilgi(g.tip === 'durusma' ? 'Tarih' : 'Son gün', sonGun),
     bilgi('Nereden çıktı', kaynak),
     bilgi('Ne yazıyor', g.aciklama),

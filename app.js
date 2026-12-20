@@ -228,6 +228,37 @@ function tamamlaPenceresi(g) {
 // Bir şey değiştirince kısa aralıklarla tazele (Mac'in işlemesi ~15 sn)
 function yakindaTazele() { for (const s of [10, 25, 45, 90]) setTimeout(() => tazele(), s * 1000); }
 
+// ---------- kilit ekranı bildirimleri ----------
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const anaEkranda = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushVar = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let BILDIRIM = yerel.al('bt_bildirim', null);   // 'acik' | 'kapali' (soruldu, istemedi)
+function anahtarDiz(b64) { const p = '='.repeat((4 - (b64.length % 4)) % 4); const r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); }
+async function bildirimAc() {
+  try {
+    const izin = await Notification.requestPermission();
+    if (izin !== 'granted') { bildir('Bildirime izin verilmedi. Ayarlar → Büro Takip → Bildirimler\'den açabilirsiniz.'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: anahtarDiz(BT.vapid) });
+    const j = sub.toJSON();
+    try { await rest('push_abonelikleri', { yontem: 'POST', govde: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, cihaz: (IOS ? 'iPhone' : navigator.platform || '').slice(0, 40), eposta: OTURUM.eposta } }); }
+    catch (e) { if (!/duplicate|409|unique/i.test(e.message)) throw e; }
+    BILDIRIM = 'acik'; yerel.koy('bt_bildirim', BILDIRIM);
+    reg.showNotification('Büro Takip', { body: 'Bildirimler açık. Her sabah 08:30\'da bugünün, akşam 18:00\'de yarının son günleri gelecek.', icon: 'ikon-180.png' });
+    ciz(true);
+  } catch (e) { bildir(`Bildirim açılamadı: ${e.message}`); }
+}
+function bildirimKarti() {
+  if (BILDIRIM === 'acik' || BILDIRIM === 'kapali') return null;
+  if (typeof Notification !== 'undefined' && Notification.permission === 'denied') return null;
+  if (IOS && !anaEkranda()) return el('div', { class: 'bildirim-kart' }, el('div', {}, el('b', {}, 'Son günler kilit ekranına gelsin'), el('div', { class: 'alt' }, 'Önce Safari\'de Paylaş → "Ana Ekrana Ekle" deyin, sonra uygulamayı ana ekrandan açın.')));
+  if (!pushVar()) return null;
+  return el('div', { class: 'bildirim-kart' },
+    el('div', {}, el('b', {}, 'Son günler kilit ekranına gelsin'), el('div', { class: 'alt' }, 'Her sabah 08:30 bugünün, akşam 18:00 yarının işleri. Bilgisayar kapalıyken de.')),
+    el('div', { class: 'kart-dugme' }, el('button', { type: 'button', onclick: bildirimAc }, 'Aç'),
+      el('button', { type: 'button', class: 'ikincil', onclick: () => { BILDIRIM = 'kapali'; yerel.koy('bt_bildirim', BILDIRIM); ciz(true); } }, 'Şimdi değil')));
+}
+
 // ---------- ekranlar ----------
 const gunEkle = (g, n) => ekle(g, n);
 function ciz(yerindeKal = false) {
@@ -252,6 +283,7 @@ function ciz(yerindeKal = false) {
     BEN_AD ? el('button', { class: 'kim', type: 'button', onclick: () => { filtre = filtre === 'herkes' ? 'benim' : 'herkes'; yerel.koy('bt_filtre', filtre); ciz(); } }, filtre === 'herkes' ? 'Bütün büro ▾' : 'Benim işlerim ▾') : null));
 
   if (SEKME === 'bugun') {
+    koy(bildirimKarti());
     const yarinG = gunEkle(b, 1);
     const bugunIs = is.filter((g) => g.sonGun === b || (g.tip === 'hak_dogumu' && g.sonGun && g.sonGun <= b));
     const yarin = is.filter((g) => g.sonGun === yarinG && g.tip !== 'hak_dogumu');
@@ -295,6 +327,7 @@ function ciz(yerindeKal = false) {
   const eski = (z) => fark(bugun(), new Date(z).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' })) >= 2;
   koy(el('details', { class: 'alt-bilgi' }, el('summary', {}, `Son güncelleme: ${zaman(ds.son_senk?.zaman)}`),
     tarama.map((t) => { const z = t.sonTarama.replace(' ', 'T') + 'Z'; return el('div', { class: 'satir2' }, el('span', {}, `${t.modul.toUpperCase()} · ${ad(t.hesap)}`), el('span', { class: eski(z) ? 'kotu' : '' }, zaman(z))); }),
+    pushVar() && BILDIRIM !== 'acik' ? el('div', { class: 'satir2' }, el('span', {}, 'Kilit ekranı bildirimleri kapalı'), el('a', { href: '#', onclick: (e) => { e.preventDefault(); bildirimAc(); } }, 'Aç')) : BILDIRIM === 'acik' ? el('div', { class: 'satir2' }, el('span', {}, 'Bildirimler açık (08:30 / 18:00)'), el('span', {}, '')) : null,
     el('div', { class: 'satir2' }, el('span', {}, OTURUM?.eposta || ''), el('a', { href: '#', onclick: (e) => { e.preventDefault(); cikis(); giris(); } }, 'Çıkış'))));
   k.append(kap);
   k.append(el('nav', { class: 'sekmeler' }, [['bugun', 'Bugün', geciken.length], ['durusma', 'Duruşmalar', 0], ['tumu', 'Tüm işler', 0]].map(([s, a, n]) =>

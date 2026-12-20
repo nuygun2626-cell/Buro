@@ -82,7 +82,7 @@ async function yukle() {
 }
 
 // ---------- ekranlar ----------
-let SEKME = yerel.al('bt_sekme', 'bugun');
+let SEKME = yerel.al('bt_sekme', 'bugun'); if (!['bugun', 'durusma', 'tumu'].includes(SEKME)) SEKME = 'bugun';
 let filtre = yerel.al('bt_filtre', 'benim');
 let BEN_AD = yerel.al('bt_ben_ad', null);
 let ARAMA = '';
@@ -117,138 +117,175 @@ function giris(mesaj) {
   k.append(el('div', { class: 'giris' }, el('h1', {}, 'Büro Takip'), bilgi, form, el('p', { class: 'alt-not' }, gec)));
 }
 
-function etiket(g) {
-  if (g.tip === 'durusma') return [g.sonGun === bugun() ? 'BUGÜN DURUŞMA' : 'DURUŞMA', 'mavi'];
-  if (!g.sonGun) return ['SON GÜN BELİRSİZ', 'sari'];
+// ---------- liste satırı (Todoist/Clio düzeni: tek satır başlık, altında dosya; sağda tarih; dokununca ayrıntı) ----------
+const kisaTarih = (g) => { const d = new Date(g + 'T00:00:00Z'); return `${d.getUTCDate()} ${AYLAR[d.getUTCMonth()].slice(0, 3)}`; };
+function tarihEtiketi(g) {
+  if (!g.sonGun) return ['', ''];
   const f = fark(g.sonGun, bugun());
-  if (g.tip === 'hak_dogumu') return f <= 0 ? ['BAŞVURULABİLİR', 'yesil'] : [`${f} GÜN SONRA BAŞVURULABİLİR`, ''];
-  if (f < 0) return [`${-f} GÜN GECİKTİ`, 'kirmizi'];
-  if (f === 0) return ['BUGÜN SON GÜN', 'sari'];
-  if (f === 1) return ['YARIN SON GÜN', 'sari'];
-  return [`${f} GÜN KALDI`, ''];
+  if (g.tip === 'hak_dogumu') return f <= 0 ? ['Başvurulabilir', 'yesil'] : [kisaTarih(g.sonGun), ''];
+  if (g.tip === 'durusma') return [`${f === 0 ? 'Bugün' : f === 1 ? 'Yarın' : kisaTarih(g.sonGun)}${g.saat ? ` ${g.saat}` : ''}`, f === 0 ? 'mavi' : ''];
+  if (f < 0) return [`${-f} gün geçti`, 'kirmizi'];
+  if (f === 0) return ['Bugün', 'sari'];
+  if (f === 1) return ['Yarın', 'sari'];
+  if (f < 7) return [GUN[new Date(g.sonGun + 'T00:00:00Z').getUTCDay()], ''];
+  return [kisaTarih(g.sonGun), ''];
 }
-function kaynakYazi(g) {
-  const k = (g.kaynaklar || [])[0];
-  if (!k) return 'Elle eklendi';
-  return [k.tur, k.tarih, k.baslik, k.alt].filter(Boolean).join(' · ') + ((g.kaynaklar || []).length > 1 ? ` (+${g.kaynaklar.length - 1} belge daha)` : '');
-}
-function durusmaKarti(g) {
-  const d = new Date(g.sonGun + 'T00:00:00Z'); const f = fark(g.sonGun, bugun());
-  return el('div', { class: 'is' }, el('div', { class: 'bas' },
-    el('div', { class: `gun${f === 0 ? ' bugun' : ''}` }, el('b', {}, d.getUTCDate()), el('small', {}, f === 0 ? 'Bugün' : f === 1 ? 'Yarın' : GUN[d.getUTCDay()].slice(0, 3))),
-    el('div', { class: 'ne' }, [g.saat, g.dosya?.ad || g.ne].filter(Boolean).join(' · '),
-      el('div', { class: 'alt-satir' }, [g.dosya?.muvekkil, g.ne !== 'Duruşma' && g.ne !== 'Duruşmaya katıl' ? g.ne : null, filtre === 'herkes' ? g.sorumlu : null].filter(Boolean).join(' · ')),
-      g.aciklama ? el('details', {}, el('summary', {}, 'Ayrıntı'), el('p', {}, g.aciklama)) : null)));
-}
-function isKarti(g, { tamamla = true } = {}) {
-  const [et, sinif] = etiket(g);
-  const bekliyor = VERI.bekleyen?.some((b) => b.is_id === g.id);
-  const satirlar = el('dl', { class: 'satirlar' },
-    g.dosya?.ad || g.dosya?.muvekkil ? [el('dt', {}, 'Dosya'), el('dd', {}, [g.dosya.ad, g.dosya.muvekkil].filter(Boolean).join(' — '))] : null,
-    [el('dt', {}, 'Nereden'), el('dd', {}, kaynakYazi(g))],
-    g.tip === 'hak_dogumu' ? [el('dt', {}, 'Tarih'), el('dd', {}, `${tr(g.sonGun)} tarihinden itibaren başvurulabilir${g.neden && !/başvuru/.test(g.neden) ? ` — ${g.neden}` : ''}`)] :
-    g.tip !== 'durusma' ? [el('dt', {}, 'Son gün'), el('dd', {}, g.sonGun ? `${tr(g.sonGun)}${g.neden ? ` — ${g.neden}` : ''}` : 'Belgede süre bulunamadı — kontrol edin')] : [el('dt', {}, 'Gün'), el('dd', {}, `${tr(g.sonGun)}${g.saat ? ` saat ${g.saat}` : ''}`)],
-    g.tutar ? [el('dt', {}, 'Tutar'), el('dd', {}, para(g.tutar))] : null,
-    g.sorumlu ? [el('dt', {}, 'Sorumlu'), el('dd', {}, g.sorumlu)] : null);
-  const detay = g.aciklama || (g.kaynaklar || []).length > 1 ? el('details', {}, el('summary', {}, 'Ayrıntı'),
-    g.aciklama ? el('p', {}, g.aciklama) : null,
-    (g.kaynaklar || []).length > 1 ? el('p', {}, g.kaynaklar.map((k) => `• ${[k.tur, k.tarih, k.baslik].filter(Boolean).join(' · ')}`).join('\n')) : null) : null;
-  return el('div', { class: `is${bekliyor ? ' bekliyor' : ''}` },
-    el('div', { class: 'etiket ' + sinif }, et,
-      g.kesin ? el('span', { class: 'ek kirmizi' }, 'KESİN SÜRE') : null,
-      g.kontrol && g.sonGun && g.tip !== 'durusma' ? el('span', { class: 'ek sari' }, 'son gün kontrol edilmeli') : null,
-      g.uyapKanit ? el('span', { class: 'ek yesil' }, "UYAP'ta yapılmış görünüyor") : null,
-      g.durum && !['yapilacak', 'tamamlandi'].includes(g.durum) && g.durumAdi ? el('span', { class: 'ek sari' }, g.durumAdi) : null),
-    el('div', { class: 'ne' }, g.ne),
-    satirlar, detay,
-    bekliyor ? el('div', { class: 'dugmeler' }, el('span', { class: 'ek yesil' }, 'Tamamlandı olarak işaretlendi — bilgisayar açılınca işlenecek'))
-      : tamamla && g.acik ? el('div', { class: 'dugmeler' }, el('button', { class: 'ikincil kucuk', type: 'button', onclick: () => tamamlaPenceresi(g) }, 'Tamamlandı')) : null);
-}
-function tamamlaPenceresi(g) {
-  const p = $('#pencere'); const perde = $('#perde');
-  const kapat = () => { p.classList.add('gizli'); perde.classList.add('gizli'); };
-  const tarih = el('input', { type: 'date', id: 't-tarih', value: bugun(), max: bugun() });
-  const not = el('textarea', { id: 't-not', rows: 2, placeholder: 'Ne yapıldı? (ör. dilekçe UYAP\'tan gönderildi)' });
-  const hata = el('div', { class: 'hata' });
-  p.replaceChildren(el('h3', {}, 'İş tamamlandı mı?'), el('p', {}, g.ne),
-    el('label', { for: 't-tarih' }, 'Yapıldığı gün', tarih), el('label', { for: 't-not' }, 'Not (isteğe bağlı)', not), hata,
-    el('div', { class: 'dugmeler' }, el('button', { class: 'ikincil', type: 'button', onclick: kapat }, 'Vazgeç'),
-      el('button', { type: 'button', onclick: async (e) => {
-        e.currentTarget.disabled = true;
-        try {
-          await rest('tamamlamalar', { yontem: 'POST', govde: { is_id: g.id, islem_tarihi: tarih.value, islem_notu: not.value || null, yapan_eposta: OTURUM.eposta } });
-          VERI.bekleyen = [...(VERI.bekleyen || []), { is_id: g.id }]; yerel.koy('bt_veri', VERI);
-          kapat(); bildir('Kaydedildi'); ciz();
-        } catch (er) { e.currentTarget.disabled = false; hata.textContent = er.message === 'giris' ? 'Oturum kapandı, yeniden girin.' : /fetch|network/i.test(er.message) ? 'Bağlantı yok; bağlantı gelince tekrar deneyin.' : er.message; }
-      } }, 'Tamamlandı')));
-  p.classList.remove('gizli'); perde.classList.remove('gizli'); perde.onclick = kapat;
+const kaynakKisa = (g) => { const k = (g.kaynaklar || [])[0]; return k ? k.tur : 'Elle'; };
+const bekliyorMu = (g) => VERI.bekleyen?.some((b) => b.is_id === g.id);
+function satir(g) {
+  const [tarih, renk] = tarihEtiketi(g);
+  const durusma = g.tip === 'durusma';
+  const bek = bekliyorMu(g);
+  const daire = durusma || !g.acik ? el('span', { class: `isaret${durusma ? ' durusma' : ''}`, 'aria-hidden': 'true' }, durusma ? '⚖' : '')
+    : el('button', { class: `daire${bek ? ' dolu' : ''}`, type: 'button', 'aria-label': 'Tamamlandı olarak işaretle', onclick: (e) => { e.stopPropagation(); if (!bek) hizliTamamla(g); } }, bek ? '✓' : '');
+  const alt = [g.dosya?.ad || null, g.dosya?.muvekkil || null, filtre === 'herkes' && g.sorumlu ? g.sorumlu.replace(/^Av\.\s*/, '').split(' ')[0] : null].filter(Boolean).join(' · ');
+  return el('div', { class: `satir${bek ? ' bekliyor' : ''}`, role: 'button', tabindex: '0', onclick: () => ayrinti(g), onkeydown: (e) => { if (e.key === 'Enter') ayrinti(g); } },
+    daire,
+    el('div', { class: 'orta' },
+      el('div', { class: 'baslik' }, g.ne, g.kesin ? el('span', { class: 'rozet kirmizi' }, 'kesin') : null),
+      alt ? el('div', { class: 'alt' }, alt) : null),
+    el('div', { class: `sag ${renk}` }, bek ? 'işlenecek' : tarih));
 }
 
-function ciz() {
+// ---------- ayrıntı penceresi ----------
+function pencereAc(...icerik) {
+  const p = $('#pencere'); const perde = $('#perde');
+  const kapat = () => { p.classList.add('gizli'); perde.classList.add('gizli'); };
+  p.replaceChildren(el('div', { class: 'tutamak', 'aria-hidden': 'true' }), ...icerik.flat().filter(Boolean));
+  p.classList.remove('gizli'); perde.classList.remove('gizli'); perde.onclick = kapat;
+  p.scrollTop = 0;
+  return kapat;
+}
+function ayrinti(g) {
+  const [tarih, renk] = tarihEtiketi(g);
+  const bilgi = (ad, deger) => (deger ? el('div', { class: 'bilgi' }, el('div', { class: 'ad' }, ad), el('div', { class: 'deger' }, deger)) : null);
+  const kaynak = (g.kaynaklar || []).map((k) => [k.tur, k.tarih, k.baslik, k.alt].filter(Boolean).join(' · ')).join('\n') || 'Elle eklendi';
+  const sonGun = g.tip === 'durusma' ? `${uzunTarih(g.sonGun)}${g.saat ? `, saat ${g.saat}` : ''}`
+    : g.tip === 'hak_dogumu' ? `${tr(g.sonGun)} tarihinden itibaren başvurulabilir`
+    : g.sonGun ? `${uzunTarih(g.sonGun)}${g.neden ? `\n${g.neden}` : ''}` : 'Belgede süre bulunamadı. Bilgisayardaki Büro Takip\'ten girin.';
+  const bek = bekliyorMu(g);
+  let kapat = null;
+  const kapatDugme = el('button', { type: 'button', class: 'ikincil', onclick: () => kapat() }, 'Kapat');
+  kapat = pencereAc(
+    el('div', { class: `ust-etiket ${renk}` }, g.tip === 'durusma' ? 'Duruşma' : tarih || 'Son gün yok', g.kesin ? ' · KESİN SÜRE' : '', g.kontrol && g.sonGun && g.tip !== 'durusma' ? ' · son gün kontrol edilmeli' : ''),
+    el('h3', {}, g.ne),
+    bilgi('Dosya', [g.dosya?.ad, g.dosya?.muvekkil].filter(Boolean).join('\n')),
+    bilgi(g.tip === 'durusma' ? 'Tarih' : 'Son gün', sonGun),
+    bilgi('Nereden çıktı', kaynak),
+    bilgi('Ne yazıyor', g.aciklama),
+    bilgi('Sorumlu', g.sorumlu),
+    g.tutar ? bilgi('Tutar', para(g.tutar)) : null,
+    g.uyapKanit ? el('p', { class: 'not yesil' }, "UYAP'ta bu işin yapıldığını gösteren bir evrak var. Doğruysa tamamlayın.") : null,
+    g.acik && g.tip !== 'durusma' && bek ? el('p', { class: 'not' }, 'Tamamlandı olarak işaretlendi; bilgisayar açılınca işlenecek.') : null,
+    el('div', { class: 'dugmeler' }, kapatDugme,
+      g.acik && g.tip !== 'durusma' && !bek ? el('button', { type: 'button', onclick: () => tamamlaPenceresi(g) }, 'Tamamlandı') : null));
+}
+async function tamamlaGonder(g, tarih, not) {
+  await rest('tamamlamalar', { yontem: 'POST', govde: { is_id: g.id, islem_tarihi: tarih, islem_notu: not || null, yapan_eposta: OTURUM.eposta } });
+  VERI.bekleyen = [...(VERI.bekleyen || []).filter((x) => x.is_id !== g.id), { is_id: g.id }]; yerel.koy('bt_veri', VERI);
+}
+// Daireye dokununca: bugünün tarihiyle tamamla; 5 saniye içinde geri alınabilir
+function hizliTamamla(g) {
+  VERI.bekleyen = [...(VERI.bekleyen || []), { is_id: g.id, gecici: true }]; ciz(true);
+  const b = $('#bildirim');
+  let iptal = false;
+  b.replaceChildren(el('span', {}, 'Tamamlandı'), el('button', { type: 'button', class: 'geri-al', onclick: () => { iptal = true; VERI.bekleyen = VERI.bekleyen.filter((x) => !(x.is_id === g.id && x.gecici)); b.classList.add('gizli'); ciz(true); } }, 'Geri al'));
+  b.classList.remove('gizli'); clearTimeout(bildir.z);
+  bildir.z = setTimeout(async () => {
+    b.classList.add('gizli');
+    if (iptal) return;
+    VERI.bekleyen = VERI.bekleyen.filter((x) => !(x.is_id === g.id && x.gecici));
+    try { await tamamlaGonder(g, bugun(), null); } catch (e) { bildir(/fetch|network/i.test(e.message) ? 'Bağlantı yok, kaydedilemedi.' : e.message); }
+    ciz(true);
+  }, 5000);
+}
+function tamamlaPenceresi(g) {
+  const tarih = el('input', { type: 'date', id: 't-tarih', value: bugun(), max: bugun() });
+  const not = el('textarea', { id: 't-not', rows: 2, placeholder: 'İsteğe bağlı: ne yapıldı?' });
+  const hata = el('div', { class: 'hata' });
+  let kapat = null;
+  kapat = pencereAc(el('h3', {}, 'Tamamlandı'), el('p', { class: 'not' }, g.ne),
+    el('label', { for: 't-tarih' }, 'Yapıldığı gün', tarih), el('label', { for: 't-not' }, 'Not', not), hata,
+    el('div', { class: 'dugmeler' }, el('button', { class: 'ikincil', type: 'button', onclick: () => kapat() }, 'Vazgeç'),
+      el('button', { type: 'button', onclick: async (e) => {
+        const d = e.currentTarget; d.disabled = true;
+        try { await tamamlaGonder(g, tarih.value, not.value); kapat(); bildir('Kaydedildi'); ciz(true); }
+        catch (er) { d.disabled = false; hata.textContent = /fetch|network/i.test(er.message) ? 'Bağlantı yok; sonra tekrar deneyin.' : er.message; }
+      } }, 'Kaydet')));
+}
+
+// ---------- ekranlar ----------
+const gunEkle = (g, n) => ekle(g, n);
+function ciz(yerindeKal = false) {
+  const y = window.scrollY;
   const k = $('#uygulama'); k.innerHTML = '';
   const b = bugun();
   const benim = (g) => filtre === 'herkes' || !BEN_AD || !g.sorumlu || g.sorumlu === BEN_AD;
   const acik = (VERI.isler || []).filter((g) => g.acik && benim(g));
-  const isMi = (g) => g.tip !== 'durusma';
-  const geciken = acik.filter((g) => isMi(g) && g.sonGun && g.sonGun < b && g.tip !== 'hak_dogumu').sort((x, y) => y.sonGun.localeCompare(x.sonGun));
-  const hafta = acik.filter((g) => isMi(g) && g.sonGun && g.sonGun >= b && g.sonGun <= ekle(b, 7));
-  const hak = acik.filter((g) => g.tip === 'hak_dogumu' && g.sonGun && g.sonGun <= b);
-  const belirsiz = acik.filter((g) => isMi(g) && !g.sonGun);
-  const durusma = acik.filter((g) => !isMi(g) && g.sonGun >= b).sort((x, y) => `${x.sonGun} ${x.saat || ''}`.localeCompare(`${y.sonGun} ${y.saat || ''}`));
-  const haftaDurusma = durusma.filter((g) => g.sonGun <= ekle(b, 7));
+  const is = acik.filter((g) => g.tip !== 'durusma');
+  const durusmalar = acik.filter((g) => g.tip === 'durusma' && g.sonGun >= b).sort((x, z) => `${x.sonGun} ${x.saat || ''}`.localeCompare(`${z.sonGun} ${z.saat || ''}`));
+  const geciken = is.filter((g) => g.sonGun && g.sonGun < b && g.tip !== 'hak_dogumu').sort((x, z) => z.sonGun.localeCompare(x.sonGun));
   const kap = el('div', { class: 'kap' });
-  const kapEkle = kap.append.bind(kap); kap.append = (...x) => kapEkle(...x.flat(Infinity).filter((y) => y != null && y !== false));
-  const git = (id) => $(`#${id}`)?.scrollIntoView({ behavior: 'smooth' });
-  kap.append(el('div', { class: 'ust' }, el('h1', {}, { bugun: 'Bugün', takvim: 'Takvim', tumu: 'Tüm işler' }[SEKME]), el('span', { class: 'tarih' }, uzunTarih(b))),
-    BEN_AD ? el('div', { class: 'secim' }, [['benim', 'Benim işlerim'], ['herkes', 'Bütün büro']].map(([f, a]) => el('button', { type: 'button', class: f === filtre ? 'aktif' : null, onclick: () => { filtre = f; yerel.koy('bt_filtre', f); ciz(); } }, a))) : null);
+  const koy = (...x) => kap.append(...x.flat(Infinity).filter((v) => v != null && v !== false));
+  const bolum = (baslik, liste, { renk = '', sinir = 0, bos } = {}) => {
+    if (!liste.length && !bos) return null;
+    const kutu = el('div', { class: 'liste' }, liste.length ? (sinir ? liste.slice(0, sinir) : liste).map(satir) : el('div', { class: 'bos' }, bos));
+    if (sinir && liste.length > sinir) kutu.append(el('button', { class: 'devam', type: 'button', onclick: (e) => e.currentTarget.replaceWith(...liste.slice(sinir).map(satir)) }, `${liste.length - sinir} tane daha`));
+    return [el('h2', { class: renk }, baslik, el('span', { class: 'say' }, liste.length)), kutu];
+  };
+  const baslik = { bugun: 'Bugün', durusma: 'Duruşmalar', tumu: 'Tüm işler' }[SEKME];
+  koy(el('header', { class: 'ust' }, el('div', {}, el('h1', {}, baslik), el('div', { class: 'tarih' }, uzunTarih(b))),
+    BEN_AD ? el('button', { class: 'kim', type: 'button', onclick: () => { filtre = filtre === 'herkes' ? 'benim' : 'herkes'; yerel.koy('bt_filtre', filtre); ciz(); } }, filtre === 'herkes' ? 'Bütün büro ▾' : 'Benim işlerim ▾') : null));
 
   if (SEKME === 'bugun') {
-    kap.append(el('div', { class: 'cipler' },
-      geciken.length ? el('button', { class: 'cip kirmizi', type: 'button', onclick: () => git('b-gec') }, `${geciken.length} gecikmiş`) : null,
-      el('button', { class: 'cip', type: 'button', onclick: () => git('b-haf') }, `${hafta.length + hak.length} iş bu hafta`),
-      el('button', { class: 'cip mavi', type: 'button', onclick: () => git('b-dur') }, `${haftaDurusma.length} duruşma bu hafta`),
-      belirsiz.length ? el('button', { class: 'cip sari', type: 'button', onclick: () => git('b-bel') }, `${belirsiz.length} iş son günsüz`) : null));
-    const bolum = (id, baslik, liste, bos, { sinir = 0, alt } = {}) => {
-      const gos = sinir ? liste.slice(0, sinir) : liste;
-      const kutu = el('div', { class: 'kutu' }, gos.length ? gos.map((g) => isKarti(g)) : el('div', { class: 'bos' }, bos));
-      if (sinir && liste.length > sinir) kutu.append(el('button', { class: 'devam', type: 'button', onclick: (e) => { e.currentTarget.replaceWith(...liste.slice(sinir).map((g) => isKarti(g))); } }, `${liste.length - sinir} tane daha göster`));
-      return [el('h2', { id }, baslik, el('small', {}, liste.length)), alt ? el('p', { class: 'grup' }, alt) : null, kutu];
-    };
-    if (geciken.length) kap.append(bolum('b-gec', 'Gecikmiş işler', geciken, '', { sinir: 5, alt: 'Yapıldıysa "Tamamlandı"ya basın; kendiliğinden kapanmaz.' }));
-    kap.append(bolum('b-haf', 'Bu hafta yapılacaklar', [...hak, ...hafta.sort((x, y) => x.sonGun.localeCompare(y.sonGun))], 'Bu hafta son günü olan iş yok.'));
-    kap.append(el('h2', { id: 'b-dur' }, 'Bu haftanın duruşmaları', el('small', {}, haftaDurusma.length)),
-      el('div', { class: 'kutu' }, haftaDurusma.length ? haftaDurusma.map(durusmaKarti) : el('div', { class: 'bos' }, 'Bu hafta duruşma yok.')));
-    if (belirsiz.length) kap.append(bolum('b-bel', 'Son günü belli olmayan işler', belirsiz, '', { sinir: 3, alt: 'Belgede süre bulunamadı. Bilgisayardaki Büro Takip\'ten son günü girin ya da gereksizse kapatın.' }));
-  } else if (SEKME === 'takvim') {
-    const ileri = acik.filter((g) => g.sonGun && g.sonGun >= b && g.sonGun <= ekle(b, 60)).sort((x, y) => `${x.sonGun} ${x.saat || '99'}`.localeCompare(`${y.sonGun} ${y.saat || '99'}`));
+    const yarinG = gunEkle(b, 1);
+    const bugunIs = is.filter((g) => g.sonGun === b || (g.tip === 'hak_dogumu' && g.sonGun && g.sonGun <= b));
+    const yarin = is.filter((g) => g.sonGun === yarinG && g.tip !== 'hak_dogumu');
+    const hafta = is.filter((g) => g.sonGun > yarinG && g.sonGun <= gunEkle(b, 7) && g.tip !== 'hak_dogumu').sort((x, z) => x.sonGun.localeCompare(z.sonGun));
+    const bugunDur = durusmalar.filter((g) => g.sonGun === b);
+    const sonGunsuz = is.filter((g) => !g.sonGun).length;
+    koy(bolum('Gecikmiş', geciken, { renk: 'kirmizi', sinir: 5 }),
+      bolum('Bugün', [...bugunDur, ...bugunIs], { bos: 'Bugün son günü olan iş yok.' }),
+      bolum('Yarın', yarin),
+      bolum('Bu hafta', hafta),
+      sonGunsuz ? el('button', { class: 'bilgi-satir', type: 'button', onclick: () => { SEKME = 'tumu'; ARAMA = ''; yerel.koy('bt_sekme', SEKME); ciz(); window.scrollTo(0, 0); } }, `${sonGunsuz} işin son günü belli değil — Tüm işler'de →`) : null);
+  } else if (SEKME === 'durusma') {
     let gun = null; let kutu = null;
-    for (const g of ileri) {
-      if (g.sonGun !== gun) { gun = g.sonGun; const f = fark(gun, b); kap.append(el('div', { class: 'grup' }, f === 0 ? `Bugün · ${uzunTarih(gun)}` : f === 1 ? `Yarın · ${uzunTarih(gun)}` : uzunTarih(gun))); kutu = el('div', { class: 'kutu' }); kap.append(kutu); }
-      kutu.append(g.tip === 'durusma' ? durusmaKarti(g) : isKarti(g));
+    for (const g of durusmalar.filter((x) => x.sonGun <= gunEkle(b, 60))) {
+      if (g.sonGun !== gun) { gun = g.sonGun; const f = fark(gun, b); koy(el('h2', { class: f === 0 ? 'mavi' : '' }, f === 0 ? 'Bugün' : f === 1 ? 'Yarın' : uzunTarih(gun))); kutu = el('div', { class: 'liste' }); koy(kutu); }
+      kutu.append(satir(g));
     }
-    if (!ileri.length) kap.append(el('div', { class: 'kutu' }, el('div', { class: 'bos' }, 'Önümüzdeki 60 günde kayıt yok.')));
+    if (!durusmalar.length) koy(el('div', { class: 'liste' }, el('div', { class: 'bos' }, 'Önümüzdeki 60 günde duruşma yok.')));
   } else {
-    const ara = el('input', { type: 'search', class: 'ara', placeholder: 'Ara: mahkeme, esas no, müvekkil, iş…', value: ARAMA, oninput: (e) => { ARAMA = e.target.value; clearTimeout(ciz.z); ciz.z = setTimeout(() => { ciz(); const a = $('.ara'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); }, 250); } });
-    kap.append(ara);
+    const ara = el('input', { type: 'search', class: 'ara', placeholder: 'Ara: mahkeme, esas no, müvekkil, iş', value: ARAMA, oninput: (e) => { ARAMA = e.target.value; clearTimeout(ciz.z); ciz.z = setTimeout(() => { ciz(true); const a = $('.ara'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); }, 250); } });
+    koy(ara);
     const q = ARAMA.toLocaleLowerCase('tr-TR').trim();
-    const uyan = (g) => !q || [g.ne, g.dosya?.ad, g.dosya?.muvekkil, kaynakYazi(g), g.sorumlu].join(' ').toLocaleLowerCase('tr-TR').includes(q);
-    const liste = (VERI.isler || []).filter((g) => uyan(g) && benim(g)).sort((x, y) => (y.acik - x.acik) || String(x.sonGun || '9').localeCompare(String(y.sonGun || '9')));
-    const ac = liste.filter((g) => g.acik); const kp = liste.filter((g) => !g.acik);
-    kap.append(el('h2', {}, 'Açık', el('small', {}, ac.length)), el('div', { class: 'kutu' }, ac.slice(0, 150).map((g) => isKarti(g, { tamamla: g.tip !== 'durusma' })), !ac.length ? el('div', { class: 'bos' }, 'Sonuç yok.') : null));
-    if (kp.length) kap.append(el('h2', {}, 'Son 3 haftada kapananlar', el('small', {}, kp.length)), el('div', { class: 'kutu' }, kp.slice(0, 60).map((g) => isKarti(g, { tamamla: false }))));
+    const uyan = (g) => !q || [g.ne, g.dosya?.ad, g.dosya?.muvekkil, kaynakKisa(g), g.sorumlu, g.aciklama].join(' ').toLocaleLowerCase('tr-TR').includes(q);
+    // Clio'daki gibi: işler dosyasının altında
+    const gruplar = new Map();
+    for (const g of is.filter(uyan).sort((x, z) => String(x.sonGun || '9').localeCompare(String(z.sonGun || '9')))) {
+      const ad = g.dosya?.ad || 'Dosyası belli olmayan'; if (!gruplar.has(ad)) gruplar.set(ad, []); gruplar.get(ad).push(g);
+    }
+    if (!gruplar.size) koy(el('div', { class: 'liste' }, el('div', { class: 'bos' }, 'Sonuç yok.')));
+    for (const [ad, liste] of [...gruplar].sort((x, z) => (x[0] === 'Dosyası belli olmayan') - (z[0] === 'Dosyası belli olmayan'))) {
+      const muv = liste.find((g) => g.dosya?.muvekkil)?.dosya.muvekkil;
+      koy(el('h2', { class: 'dosya-baslik' }, el('span', {}, ad, muv ? el('span', { class: 'muv' }, muv) : null), el('span', { class: 'say' }, liste.length)),
+        el('div', { class: 'liste' }, liste.map((g) => { const s = satir(g); if (g.dosya?.ad) s.querySelector('.alt')?.remove(); return s; })));
+    }
   }
 
-  // Alt bilgi: son eşitleme ve hesap bazında son tarama
+  // Alt bilgi: son güncelleme + hesap bazında son tarama
   const ds = VERI.durum || {};
   let tarama = []; try { tarama = JSON.parse(ds.tarama?.deger || '[]'); } catch { /* yok */ }
   const ad = (h) => { const x = String(h).trim().split(/\s+/)[0] || h; return x.charAt(0).toLocaleUpperCase('tr-TR') + x.slice(1).toLocaleLowerCase('tr-TR'); };
-  kap.append(el('div', { class: 'alt-bilgi' },
-    el('div', { class: 'satir' }, el('span', {}, 'Bilgisayardan son güncelleme'), el('span', { class: ds.son_senk && Date.now() - Date.parse(ds.son_senk.zaman) > 3 * 3600e3 ? 'kotu' : '' }, zaman(ds.son_senk?.zaman))),
-    tarama.map((t) => el('div', { class: 'satir' }, el('span', {}, `${t.modul.toUpperCase()} · ${ad(t.hesap)}`), el('span', { class: fark(bugun(), new Date(t.sonTarama.replace(' ', 'T') + 'Z').toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' })) >= 2 ? 'kotu' : '' }, zaman(t.sonTarama.replace(' ', 'T') + 'Z')))),
-    el('div', { class: 'satir' }, el('span', {}, OTURUM?.eposta || ''), el('a', { href: '#', onclick: (e) => { e.preventDefault(); cikis(); giris(); } }, 'Çıkış'))));
+  const eski = (z) => fark(bugun(), new Date(z).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' })) >= 2;
+  koy(el('details', { class: 'alt-bilgi' }, el('summary', {}, `Son güncelleme: ${zaman(ds.son_senk?.zaman)}`),
+    tarama.map((t) => { const z = t.sonTarama.replace(' ', 'T') + 'Z'; return el('div', { class: 'satir2' }, el('span', {}, `${t.modul.toUpperCase()} · ${ad(t.hesap)}`), el('span', { class: eski(z) ? 'kotu' : '' }, zaman(z))); }),
+    el('div', { class: 'satir2' }, el('span', {}, OTURUM?.eposta || ''), el('a', { href: '#', onclick: (e) => { e.preventDefault(); cikis(); giris(); } }, 'Çıkış'))));
   k.append(kap);
-  k.append(el('nav', { class: 'sekmeler' }, [['bugun', 'Bugün'], ['takvim', 'Takvim'], ['tumu', 'Tüm işler']].map(([s, a]) =>
-    el('button', { type: 'button', class: s === SEKME ? 'aktif' : null, onclick: () => { SEKME = s; yerel.koy('bt_sekme', s); ciz(); window.scrollTo(0, 0); } }, a))));
+  k.append(el('nav', { class: 'sekmeler' }, [['bugun', 'Bugün', geciken.length], ['durusma', 'Duruşmalar', 0], ['tumu', 'Tüm işler', 0]].map(([s, a, n]) =>
+    el('button', { type: 'button', class: s === SEKME ? 'aktif' : null, onclick: () => { SEKME = s; yerel.koy('bt_sekme', s); ciz(); window.scrollTo(0, 0); } }, a, n ? el('span', { class: 'rozet-say' }, n) : null))));
+  if (yerindeKal) window.scrollTo(0, y);
 }
 
 async function basla() {
@@ -265,7 +302,7 @@ async function tazele() {
   if (!OTURUM || document.hidden || !$('#pencere').classList.contains('gizli') || !VERI) return;
   const once = JSON.stringify([VERI.isler, VERI.bekleyen]);
   try { await yukle(); } catch { return; }
-  if (JSON.stringify([VERI.isler, VERI.bekleyen]) !== once) { const y = window.scrollY; const acik = [...document.querySelectorAll('details[open]')].length; if (!acik && document.activeElement?.tagName !== 'INPUT') { ciz(); window.scrollTo(0, y); } }
+  if (JSON.stringify([VERI.isler, VERI.bekleyen]) !== once) { if ($('#pencere').classList.contains('gizli') && document.activeElement?.tagName !== 'INPUT') ciz(true); }
 }
 setInterval(tazele, 60_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tazele(); });

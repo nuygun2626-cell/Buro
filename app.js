@@ -45,18 +45,24 @@ function oturumKaydet(j) { OTURUM = { erisim: j.access_token, yenile: j.refresh_
 async function token() {
   if (!OTURUM) throw new Error('giris');
   if (Date.now() > OTURUM.bitis) {
-    try { oturumKaydet(await auth('token?grant_type=refresh_token', { refresh_token: OTURUM.yenile })); }
-    catch (e) { if (!navigator.onLine || /fetch|network|load/i.test(e.message)) throw new Error('baglanti'); cikis(); throw new Error('giris'); }
+    // Aynı anda birden çok istek yenileme isterse tek yenileme yapılır (yenileme anahtarı tek kullanımlık)
+    token.surer = token.surer || (async () => {
+      try { oturumKaydet(await auth('token?grant_type=refresh_token', { refresh_token: OTURUM.yenile })); }
+      catch (e) { if (!navigator.onLine || /fetch|network|load/i.test(e.message)) throw new Error('baglanti'); cikis(); throw new Error('giris'); }
+      finally { token.surer = null; }
+    })();
+    await token.surer;
   }
   return OTURUM.erisim;
 }
 function cikis() { OTURUM = null; yerel.sil('bt_oturum'); yerel.sil('bt_veri'); }
-async function rest(yol, { yontem = 'GET', govde } = {}) {
+async function rest(yol, { yontem = 'GET', govde, temsil = false } = {}) {
   const t = await token();
-  const r = await fetch(`${BT.url}/rest/v1/${yol}`, { method: yontem, headers: { apikey: BT.anahtar, authorization: `Bearer ${t}`, 'content-type': 'application/json', prefer: 'return=minimal' }, body: govde ? JSON.stringify(govde) : undefined });
+  const r = await fetch(`${BT.url}/rest/v1/${yol}`, { method: yontem, headers: { apikey: BT.anahtar, authorization: `Bearer ${t}`, 'content-type': 'application/json', prefer: temsil ? 'return=representation' : 'return=minimal' }, body: govde ? JSON.stringify(govde) : undefined });
   if (r.status === 401) { cikis(); throw new Error('giris'); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `Hata ${r.status}`);
-  return r.status === 204 || r.status === 201 ? null : r.json();
+  if (r.status === 204 || (r.status === 201 && !temsil)) return null;
+  return r.json();
 }
 
 // ---------- veri ----------
@@ -65,7 +71,7 @@ async function yukle() {
   try {
     const [isler, bekleyen, durum, ben] = await Promise.all([
       rest('isler?select=veri&order=son_gun.asc.nullslast'),
-      rest('tamamlamalar?select=is_id,zaman,yapan_eposta&islendi=eq.false'),
+      rest('tamamlamalar?select=id,is_id,zaman,yapan_eposta&islendi=eq.false'),
       rest('durum?select=ad,deger,zaman'),
       rest(`izinli?select=ad&eposta=eq.${encodeURIComponent(OTURUM.eposta)}`),
     ]);
@@ -181,23 +187,29 @@ function ayrinti(g) {
       g.acik && g.tip !== 'durusma' && !bek ? el('button', { type: 'button', onclick: () => tamamlaPenceresi(g) }, 'Tamamlandı') : null));
 }
 async function tamamlaGonder(g, tarih, not) {
-  await rest('tamamlamalar', { yontem: 'POST', govde: { is_id: g.id, islem_tarihi: tarih, islem_notu: not || null, yapan_eposta: OTURUM.eposta } });
-  VERI.bekleyen = [...(VERI.bekleyen || []).filter((x) => x.is_id !== g.id), { is_id: g.id }]; yerel.koy('bt_veri', VERI);
+  const r = await rest('tamamlamalar?select=id', { yontem: 'POST', temsil: true, govde: { is_id: g.id, islem_tarihi: tarih, islem_notu: not || null, yapan_eposta: OTURUM.eposta } });
+  const kayit = { is_id: g.id, id: r?.[0]?.id ?? null, ne: g.ne };
+  VERI.bekleyen = [...(VERI.bekleyen || []).filter((x) => x.is_id !== g.id), kayit]; yerel.koy('bt_veri', VERI);
+  yakindaTazele();
+  return kayit;
 }
-// Daireye dokununca: bugünün tarihiyle tamamla; 5 saniye içinde geri alınabilir
-function hizliTamamla(g) {
-  VERI.bekleyen = [...(VERI.bekleyen || []), { is_id: g.id, gecici: true }]; ciz(true);
+// Tamamlanan iş listeden hemen düşer; altta "Geri al" (Mac henüz işlemediyse kayıt silinir)
+function tamamlandiBildir(kayit) {
   const b = $('#bildirim');
-  let iptal = false;
-  b.replaceChildren(el('span', {}, 'Tamamlandı'), el('button', { type: 'button', class: 'geri-al', onclick: () => { iptal = true; VERI.bekleyen = VERI.bekleyen.filter((x) => !(x.is_id === g.id && x.gecici)); b.classList.add('gizli'); ciz(true); } }, 'Geri al'));
-  b.classList.remove('gizli'); clearTimeout(bildir.z);
-  bildir.z = setTimeout(async () => {
+  b.replaceChildren(el('span', {}, 'Tamamlandı'), el('button', { type: 'button', class: 'geri-al', onclick: async () => {
     b.classList.add('gizli');
-    if (iptal) return;
-    VERI.bekleyen = VERI.bekleyen.filter((x) => !(x.is_id === g.id && x.gecici));
-    try { await tamamlaGonder(g, bugun(), null); } catch (e) { bildir(/fetch|network/i.test(e.message) ? 'Bağlantı yok, kaydedilemedi.' : e.message); }
-    ciz(true);
-  }, 5000);
+    try {
+      const silinen = kayit.id ? await rest(`tamamlamalar?id=eq.${kayit.id}&islendi=eq.false&select=id`, { yontem: 'DELETE', temsil: true }) : [];
+      if (silinen?.length) { VERI.bekleyen = VERI.bekleyen.filter((x) => x.is_id !== kayit.is_id); yerel.koy('bt_veri', VERI); ciz(true); bildir('Geri alındı'); }
+      else bildir('Bilgisayar işi çoktan kapattı. Yeniden açmak için bilgisayardaki Büro Takip\'i kullanın.');
+    } catch (e) { bildir(/fetch|network/i.test(e.message) ? 'Bağlantı yok, geri alınamadı.' : e.message); }
+  } }, 'Geri al'));
+  b.classList.remove('gizli'); clearTimeout(bildir.z); bildir.z = setTimeout(() => b.classList.add('gizli'), 6000);
+}
+// Daireye dokununca: bugünün tarihiyle hemen tamamla
+async function hizliTamamla(g) {
+  try { const k = await tamamlaGonder(g, bugun(), null); ciz(true); tamamlandiBildir(k); }
+  catch (e) { bildir(/fetch|network/i.test(e.message) ? 'Bağlantı yok, kaydedilemedi.' : e.message === 'giris' ? 'Oturum kapandı, yeniden girin.' : e.message); }
 }
 function tamamlaPenceresi(g) {
   const tarih = el('input', { type: 'date', id: 't-tarih', value: bugun(), max: bugun() });
@@ -209,10 +221,12 @@ function tamamlaPenceresi(g) {
     el('div', { class: 'dugmeler' }, el('button', { class: 'ikincil', type: 'button', onclick: () => kapat() }, 'Vazgeç'),
       el('button', { type: 'button', onclick: async (e) => {
         const d = e.currentTarget; d.disabled = true;
-        try { await tamamlaGonder(g, tarih.value, not.value); kapat(); bildir('Kaydedildi'); ciz(true); }
-        catch (er) { d.disabled = false; hata.textContent = /fetch|network/i.test(er.message) ? 'Bağlantı yok; sonra tekrar deneyin.' : er.message; }
+        try { const k = await tamamlaGonder(g, tarih.value || bugun(), not.value); kapat(); ciz(true); tamamlandiBildir(k); }
+        catch (er) { d.disabled = false; hata.textContent = /fetch|network/i.test(er.message) ? 'Bağlantı yok; sonra tekrar deneyin.' : er.message === 'giris' ? 'Oturum kapandı, yeniden girin.' : er.message; }
       } }, 'Kaydet')));
 }
+// Bir şey değiştirince kısa aralıklarla tazele (Mac'in işlemesi ~15 sn)
+function yakindaTazele() { for (const s of [10, 25, 45, 90]) setTimeout(() => tazele(), s * 1000); }
 
 // ---------- ekranlar ----------
 const gunEkle = (g, n) => ekle(g, n);
@@ -221,7 +235,7 @@ function ciz(yerindeKal = false) {
   const k = $('#uygulama'); k.innerHTML = '';
   const b = bugun();
   const benim = (g) => filtre === 'herkes' || !BEN_AD || !g.sorumlu || g.sorumlu === BEN_AD;
-  const acik = (VERI.isler || []).filter((g) => g.acik && benim(g));
+  const acik = (VERI.isler || []).filter((g) => g.acik && benim(g) && !bekliyorMu(g));
   const is = acik.filter((g) => g.tip !== 'durusma');
   const durusmalar = acik.filter((g) => g.tip === 'durusma' && g.sonGun >= b).sort((x, z) => `${x.sonGun} ${x.saat || ''}`.localeCompare(`${z.sonGun} ${z.saat || ''}`));
   const geciken = is.filter((g) => g.sonGun && g.sonGun < b && g.tip !== 'hak_dogumu').sort((x, z) => z.sonGun.localeCompare(x.sonGun));

@@ -1,5 +1,5 @@
 // Uygulama kabuğu önbellekte: bağlantı zayıfken de açılır. Veriler önce ağdan, olmazsa son kayıttan (app.js).
-const SURUM = 'bt-bulut-2';
+const SURUM = 'bt-bulut-3';
 const KABUK = ['./', './index.html', './app.js', './ayar.js', './stil.css', './manifest.webmanifest', './ikon-180.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(SURUM).then((c) => c.addAll(KABUK)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== SURUM).map((x) => caches.delete(x)))).then(() => self.clients.claim())));

@@ -329,6 +329,7 @@ function ciz(yerindeKal = false) {
   const eski = (z) => fark(bugun(), new Date(z).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' })) >= 2;
   koy(el('details', { class: 'alt-bilgi' }, el('summary', {}, `Son güncelleme: ${zaman(ds.son_senk?.zaman)}`),
     tarama.map((t) => { const z = t.sonTarama.replace(' ', 'T') + 'Z'; return el('div', { class: 'satir2' }, el('span', {}, `${t.modul.toUpperCase()} · ${ad(t.hesap)}`), el('span', { class: eski(z) ? 'kotu' : '' }, zaman(z))); }),
+    ['uyap', 'uets', 'kep'].filter((m) => !tarama.some((t) => t.modul === m)).map((m) => el('div', { class: 'satir2' }, el('span', {}, m.toUpperCase()), el('span', { class: 'kotu' }, 'bağlı değil / hiç taranmadı'))),
     pushVar() && BILDIRIM !== 'acik' ? el('div', { class: 'satir2' }, el('span', {}, 'Kilit ekranı bildirimleri kapalı'), el('a', { href: '#', onclick: (e) => { e.preventDefault(); bildirimAc(); } }, 'Aç')) : BILDIRIM === 'acik' ? el('div', { class: 'satir2' }, el('span', {}, 'Bildirimler açık (08:30 / 18:00)'), el('span', {}, '')) : null,
     el('div', { class: 'satir2' }, el('span', {}, OTURUM?.eposta || ''), el('a', { href: '#', onclick: (e) => { e.preventDefault(); cikis(); giris(); } }, 'Çıkış'))));
   k.append(kap);
